@@ -3,7 +3,7 @@
 ローバーが「東から heading_deg 度の向き」でスタートし、まっすぐ進んでからゆるく曲がる、
 という走行を作り、次を配信する（実機と同じトピック名）:
 
-  /lidar/odom     nav_msgs/Odometry      LiDARオドメトリの代わり（publish_odom:=true のとき）
+  /localization/lidar/odom     nav_msgs/Odometry      LiDARオドメトリの代わり（publish_odom:=true のとき）
   /unilidar/cloud sensor_msgs/PointCloud2 にせの点群（publish_cloud:=true のとき）。
                                           支柱・岩・砂山を置いた仮想フィールドを、ローバーから見た点群。
                                           KISS-ICP などの LiDAR オドメトリに入力して試せる
@@ -21,13 +21,13 @@
   Fix のときの誤差（gnss_noise:=real、既定。fake_gnss.py）は、実物を止めたまま記録したデータに合わせ、
   数 cm の幅の中をゆっくりさまよう（10〜20 秒で入れ替わる）。gnss_noise:=white で、これまでの
   「毎回でたらめに sigma_gnss ずれる」に戻せる。
-  （/gnss/quality は gnss_adapter_node が作る）
-  /fake/world     sensor_msgs/PointCloud2 仮想フィールド全体（map 座標、表示用、10 秒ごと）
-  /fake/truth_path nav_msgs/Path          本当に通った道筋（map 座標、表示用）
-  /fake/obstacles  sensor_msgs/PointCloud2 物体だけの点（map 座標、地面を除く。シナリオ試験の最接近の計算用）。
+  （/localization/gnss/quality は gnss_adapter_node が作る）
+  /sim/world     sensor_msgs/PointCloud2 仮想フィールド全体（map 座標、表示用、10 秒ごと）
+  /sim/truth_path nav_msgs/Path          本当に通った道筋（map 座標、表示用）
+  /sim/obstacles  sensor_msgs/PointCloud2 物体だけの点（map 座標、地面を除く。シナリオ試験の最接近の計算用）。
                    z は地面からの高さ（低い岩を乗り越えたのか、ぶつかったのかを分けるため）
-  /fake/robot      visualization_msgs/MarkerArray 本当の姿勢の車体（高さ・傾きつき、map 座標。3D 表示用）
-  /fake/cloud_map  sensor_msgs/PointCloud2 LiDAR の点群を本当の姿勢で map 座標に置いたもの（3D 表示用、5 Hz）
+  /sim/robot      visualization_msgs/MarkerArray 本当の姿勢の車体（高さ・傾きつき、map 座標。3D 表示用）
+  /sim/cloud_map  sensor_msgs/PointCloud2 LiDAR の点群を本当の姿勢で map 座標に置いたもの（3D 表示用、5 Hz）
                    位置推定は平面なので、ふつうの /unilidar/cloud は坂で傾いて・埋まって見える
 
 砂地の試験（terrain・slip・soft_sand・dust・world。fake_terrain.py）:
@@ -38,13 +38,13 @@
 
 ほかのチームのローバー（動く障害物。fake_rovers.py）:
   rovers:="ax,ay,bx,by,速さ,出発時刻; ..."（map 座標）。a と b の間を行ったり来たりする 1.0×0.8×0.6 m の箱。
-  出発時刻は、このローバーが最初に動き出してからの秒数。点群に映り、/fake/robot に箱を出す。
-  /fake/rover_distance（std_msgs/Float64）に、いちばん近いローバーまでの中心どうしの距離を出す（10 Hz）。
+  出発時刻は、このローバーが最初に動き出してからの秒数。点群に映り、/sim/robot に箱を出す。
+  /sim/rover_distance（std_msgs/Float64）に、いちばん近いローバーまでの中心どうしの距離を出す（10 Hz）。
 
 drive_mode:=cmd_vel のときは /cmd_vel（geometry_msgs/TwistStamped）の速度指令どおりに動く。
 
-あわせて /fake/truth（NavSatFix）に本当の位置を出すので、
-/gps/filtered（推定位置を緯度経度に戻したもの）と比べれば、推定の良し悪しが分かる。
+あわせて /sim/truth（NavSatFix）に本当の位置を出すので、
+/localization/gps/filtered（推定位置を緯度経度に戻したもの）と比べれば、推定の良し悪しが分かる。
 """
 
 import math
@@ -195,7 +195,7 @@ class FakeSensors(Node):
         self.sandy = (not self.terrain.flat) or self.sand.slip > 0.0 or bool(self.sand.soft_sand) \
             or self.dust_rate > 0.0
 
-        self.odom_pub = self.create_publisher(Odometry, '/lidar/odom', 10)
+        self.odom_pub = self.create_publisher(Odometry, '/localization/lidar/odom', 10)
         self.imu_pub = self.create_publisher(Imu, '/unilidar/imu', 10)
         self.gyro_pub = self.create_publisher(Imu, '/gyro/imu', 10)
         # gnss_fix と同じ分け方で出す（/gnss/fix = RTK Fix、/gnss = それ以外、/gnss/best = 有効なものすべて）
@@ -206,19 +206,19 @@ class FakeSensors(Node):
         self.diag_pub = self.create_publisher(DiagnosticArray, '/diagnostics', 10)
         self.gnss_fix_mode = 'no_fix'
         self.create_timer(1.0, self.publish_diagnostics)     # gnss_fix の診断は 1 Hz
-        self.truth_pub = self.create_publisher(NavSatFix, '/fake/truth', 10)
+        self.truth_pub = self.create_publisher(NavSatFix, '/sim/truth', 10)
         self.cloud_pub = self.create_publisher(PointCloud2, '/unilidar/cloud', 5)
         # 可視化用（map 座標）：仮想フィールド全体と、本当に通った道筋
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
-        self.world_pub = self.create_publisher(PointCloud2, '/fake/world', latched)
-        self.truth_path_pub = self.create_publisher(Path, '/fake/truth_path', 10)
-        self.objects_pub = self.create_publisher(PointCloud2, '/fake/obstacles', latched)
-        self.event_pub = self.create_publisher(String, '/fake/event', 10)
+        self.world_pub = self.create_publisher(PointCloud2, '/sim/world', latched)
+        self.truth_path_pub = self.create_publisher(Path, '/sim/truth_path', 10)
+        self.objects_pub = self.create_publisher(PointCloud2, '/sim/obstacles', latched)
+        self.event_pub = self.create_publisher(String, '/sim/event', 10)
         # 3D 表示用（本当の姿勢の車体と点群）。重いときは view_3d:=false
         self.view_3d = bool(self.declare_parameter('view_3d', True).value)
-        self.robot_pub = self.create_publisher(MarkerArray, '/fake/robot', 10)
-        self.cloud_map_pub = self.create_publisher(PointCloud2, '/fake/cloud_map', 5)
-        self.rover_dist_pub = self.create_publisher(Float64, '/fake/rover_distance', 10)
+        self.robot_pub = self.create_publisher(MarkerArray, '/sim/robot', 10)
+        self.cloud_map_pub = self.create_publisher(PointCloud2, '/sim/cloud_map', 5)
+        self.rover_dist_pub = self.create_publisher(Float64, '/sim/rover_distance', 10)
         if self.rovers:
             self.get_logger().info(f'ほかのローバー {len(self.rovers)} 台')
         self.truth_path = Path()
@@ -291,7 +291,7 @@ class FakeSensors(Node):
             max_wheel_speed=float(self.declare_parameter('max_wheel_speed', vd.max_wheel_speed, any_number).value)))
         # マイコンの代わり（drive_input:=wheels）：Jetson の base_driver_node から左右の車輪の目標の回転の速さ
         # （/wheel/command）を受け、4 輪を回して、各輪のエンコーダ・回転の速さ・電流（/wheel/state）、
-        # 電源電圧（/drive/battery）、緊急停止中か（/estop/active）を返す。
+        # 電源電圧（/wheel/battery）、緊急停止中か（/wheel/estop）を返す。
         # 指令が mcu_timeout 秒来なければ止める（Jetson が固まったとき）。緊急停止中は目標を 0 にする（Jetson は動き続ける）
         self.drive_input = self.declare_parameter('drive_input', 'cmd_vel').value
         if self.drive_input not in ('cmd_vel', 'wheels'):
@@ -310,8 +310,8 @@ class FakeSensors(Node):
         if self.drive_input == 'wheels' and self.drive_mode == 'cmd_vel':
             self.create_subscription(JointState, '/wheel/command', self.on_wheel_cmd, 10)
             self.wheel_pub = self.create_publisher(JointState, '/wheel/state', 20)
-            self.battery_pub = self.create_publisher(BatteryState, '/drive/battery', 5)
-            self.estop_pub = self.create_publisher(Bool, '/estop/active', 5)
+            self.battery_pub = self.create_publisher(BatteryState, '/wheel/battery', 5)
+            self.estop_pub = self.create_publisher(Bool, '/wheel/estop', 5)
             self.get_logger().info(f'マイコンの代わり：/wheel/command の車輪の指令で動きます（車輪の半径 {self.wheel_radius:.3f} m、'
                                    f'指令が {self.mcu_timeout:.1f} 秒来なければ止める）')
         # カメラの ArUco マーカー検出の代わり（本当の位置から、画角・距離・さえぎる物で写るものを選ぶ）
@@ -325,7 +325,7 @@ class FakeSensors(Node):
         self.aruco_rng = np.random.default_rng(11)
         self.aruco_blockers = np.empty((0, 2))
         if self.aruco_markers:
-            self.aruco_pub = self.create_publisher(PointCloud2, '/aruco/detections', 10)
+            self.aruco_pub = self.create_publisher(PointCloud2, '/perception/aruco/detections', 10)
             if self.publish_cloud and len(self.world):
                 w = self.world
                 tall = (w[:, 2] - self.terrain.height(w[:, 0], w[:, 1])) > 0.3
@@ -336,7 +336,7 @@ class FakeSensors(Node):
         self.create_timer(self.dt, self.step)
 
     def publish_aruco(self, stamp):
-        """写っているマーカーを /aruco/detections（base_link 基準、フィールド x, y, z, id）に出す。"""
+        """写っているマーカーを /perception/aruco/detections（base_link 基準、フィールド x, y, z, id）に出す。"""
         x, y = self.enu_to_map(self.e, self.n)
         found = fake_camera.fake_detections((x, y, self.yaw - self.heading0), self.aruco_markers, self.camera,
                                    self.aruco_rng, self.aruco_blockers)

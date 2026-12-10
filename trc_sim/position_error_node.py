@@ -1,7 +1,7 @@
 """シミュレーション用：推定位置と本当の位置の水平誤差 [m] を配信する（グラフ表示用）。
 
-購読: /gps/filtered（推定、NavSatFix）、/fake/truth（真値、NavSatFix）
-配信: /fake/position_error（std_msgs/Float64）
+購読: /localization/gps/filtered（推定、NavSatFix）、/sim/truth（真値、NavSatFix）
+配信: /sim/position_error（std_msgs/Float64）
 
 真値は 5 Hz なので、推定の時刻に合わせて前後の真値を直線で補間してから比べる。
 """
@@ -29,9 +29,9 @@ class PositionError(Node):
         super().__init__('position_error')
         self.truth = deque(maxlen=200)        # (t, lat, lon)
         self.pending = deque(maxlen=200)      # 真値が追いつくのを待つ推定値
-        self.create_subscription(NavSatFix, '/fake/truth', self.on_truth, 50)
-        self.create_subscription(NavSatFix, '/gps/filtered', self.on_est, 50)
-        self.pub = self.create_publisher(Float64, '/fake/position_error', 10)
+        self.create_subscription(NavSatFix, '/sim/truth', self.on_truth, 50)
+        self.create_subscription(NavSatFix, '/localization/gps/filtered', self.on_est, 50)
+        self.pub = self.create_publisher(Float64, '/sim/position_error', 10)
 
     def on_truth(self, msg):
         self.truth.append((stamp_sec(msg), msg.latitude, msg.longitude))

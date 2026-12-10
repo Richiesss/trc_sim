@@ -1,6 +1,6 @@
 """シミュレーターのカメラ：本当の位置から「カメラに写るマーカー」を選び、誤差を足す（ROS に依存しない）。
 
-出力は実機のマーカー検出（trc_perception の aruco_detector_node）と同じ /aruco/detections の形
+出力は実機のマーカー検出（trc_perception の aruco_detector_node）と同じ /perception/aruco/detections の形
 （base_link 基準の x, y, z と ID）。I/F 表 7 章の約束だけに合わせ、マーカー検出のファイルは使わない。
 """
 
